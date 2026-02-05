@@ -1,0 +1,122 @@
+import numpy as np
+import matplotlib.pyplot as plt
+import matplotlib.animation as animation
+
+# --- Configuration ---
+# Eccentricity (0 = circle, 0.9 = very flat ellipse). 
+# Earth's actual eccentricity is 0.017. We use 0.6 to show "extreme" seasons.
+ECCENTRICITY = 0.6 
+SEMI_MAJOR_AXIS = 2.0  # Scale of the orbit
+ANIMATION_SPEED = 50   # Milliseconds per frame (lower is faster)
+FRAMES = 360           # Total frames for one loop
+
+def kepler_equation(M, e):
+    """
+    Solves Kepler's Equation: M = E - e*sin(E) for E (Eccentric Anomaly)
+    using Newton-Raphson iteration. This ensures the planet moves
+    at the correct physical speed (faster near Sun, slower when far).
+    """
+    E = M
+    for _ in range(10):
+        E = E - (E - e * np.sin(E) - M) / (1 - e * np.cos(E))
+    return E
+
+def get_orbit_data(a, e, num_points=1000):
+    """Generates the static path of the orbit for plotting the line."""
+    theta = np.linspace(0, 2 * np.pi, num_points)
+    r = a * (1 - e**2) / (1 + e * np.cos(theta))
+    x = r * np.cos(theta)
+    y = r * np.sin(theta)
+    return x, y
+
+# --- Setup Plot ---
+fig, ax = plt.subplots(figsize=(8, 8))
+ax.set_facecolor('#0b0b0b') # Dark background for space
+plt.title(f'Hypothetical Extreme Season Simulation (e={ECCENTRICITY})', color='white')
+
+# Fix axis limits so the window doesn't jump
+limit = SEMI_MAJOR_AXIS * (1 + ECCENTRICITY) * 1.2
+ax.set_xlim(-limit, limit)
+ax.set_ylim(-limit, limit)
+ax.set_aspect('equal')
+ax.grid(color='gray', linestyle='--', alpha=0.3)
+
+# 1. Plot the Sun (at one focus, which is the origin 0,0)
+# Note: In polar form r = p / (1+e*cos(theta)), the origin is the focus.
+ax.plot(0, 0, 'o', color='yellow', markersize=15, label='Sun')
+
+# 2. Plot the faint orbital path
+path_x, path_y = get_orbit_data(SEMI_MAJOR_AXIS, ECCENTRICITY)
+ax.plot(path_x, path_y, '--', color='white', alpha=0.3, linewidth=1)
+
+# 3. Create the Earth object and the text info
+earth_dot, = ax.plot([], [], 'o', markersize=8)
+info_text = ax.text(0.02, 0.95, '', transform=ax.transAxes, color='white', fontsize=10)
+
+def init():
+    earth_dot.set_data([], [])
+    info_text.set_text('')
+    return earth_dot, info_text
+
+def update(frame):
+    # Calculate Mean Anomaly (M) - uniform time
+    M = 2 * np.pi * (frame / FRAMES)
+    
+    # Solve for Eccentric Anomaly (E)
+    E = kepler_equation(M, ECCENTRICITY)
+    
+    # Calculate True Anomaly (nu) and distance (r)
+    # Coordinates in orbital plane
+    x = SEMI_MAJOR_AXIS * (np.cos(E) - ECCENTRICITY)
+    y = SEMI_MAJOR_AXIS * np.sqrt(1 - ECCENTRICITY**2) * np.sin(E)
+    
+    # Calculate distance from Sun (at focus roughly near origin logic)
+    # Correct focus position calculation for visual alignment:
+    # If using x = a(cosE - e), focus is at origin if we shift by 0? 
+    # Actually, standard parametric ellipse centers at (-ae, 0).
+    # We want the Sun at the origin.
+    # The focus is at x = 0, y = 0. 
+    # The equation used above centers the ellipse at (-ae, 0).
+    # So we don't need to shift if we plot the sun at (-SEMI_MAJOR_AXIS * ECCENTRICITY, 0)
+    # BUT to make it look nicer, let's shift the PLANET so Sun is at (0,0).
+    
+    x_sun_frame = x + (SEMI_MAJOR_AXIS * ECCENTRICITY)
+    y_sun_frame = y
+    
+    r = np.sqrt(x_sun_frame**2 + y_sun_frame**2)
+    
+    # --- SIMULATE TEMPERATURE/SEASONS ---
+    # Intensity is proportional to 1/r^2
+    # We normalize this for visual color mapping
+    # Perihelion (closest) = max heat. Aphelion (farthest) = min heat.
+    r_peri = SEMI_MAJOR_AXIS * (1 - ECCENTRICITY)
+    r_ap = SEMI_MAJOR_AXIS * (1 + ECCENTRICITY)
+    
+    # Calculate a "Heat Index" (0 to 1)
+    # 1/r^2 logic simplified for visualization
+    max_intensity = 1 / r_peri**2
+    min_intensity = 1 / r_ap**2
+    current_intensity = 1 / r**2
+    
+    norm_heat = (current_intensity - min_intensity) / (max_intensity - min_intensity)
+    
+    # Color interpolation: Blue (Cold) -> Red (Hot)
+    # We use a simple RGB blend
+    color = (norm_heat, 0.2, 1 - norm_heat) # R, G, B
+    
+    earth_dot.set_data([x_sun_frame], [y_sun_frame])
+    earth_dot.set_color(color)
+    
+    # Describe the season
+    season = "Extreme Winter"
+    if norm_heat > 0.8: season = "SCORCHING SUMMER"
+    elif norm_heat > 0.4: season = "Transition"
+    elif norm_heat < 0.2: season = "Deep Freeze"
+    
+    info_text.set_text(f'Distance: {r:.2f} AU\nSeason Intensity: {season}')
+    
+    return earth_dot, info_text
+
+ani = animation.FuncAnimation(fig, update, frames=FRAMES, init_func=init, blit=True, interval=ANIMATION_SPEED)
+
+plt.show()
